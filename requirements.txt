@@ -1,0 +1,3 @@
+Flask
+language-tool-python
+vaderSentiment

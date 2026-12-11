@@ -1,23 +1,36 @@
+import json
+import re
+from threading import Lock
+
 import language_tool_python
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-import json
 
 # Initialize tools
 # Note: On first run, LanguageTool might take a moment to download java files
-tool = language_tool_python.LanguageTool('en-US')
+tool = None
+tool_lock = Lock()
 sentiment_analyser = SentimentIntensityAnalyzer()
+
+
+EXCELLENT_GREETINGS = ("excited to introduce", "feeling great")
+GOOD_GREETINGS = ("good morning", "good afternoon", "good evening")
+BASIC_GREETINGS = ("hi", "hello")
+
+
+def find_phrase(text, phrases):
+    options = "|".join(re.escape(phrase) for phrase in phrases)
+    return re.search(rf"\b(?:{options})\b", text, re.IGNORECASE)
+
 
 def count_words(text):
     return len(text.split())
 
 def analyze_salutation(text):
-    text_lower = text.lower()
-    
-    if any(x in text_lower for x in ["excited to introduce", "feeling great"]):
+    if find_phrase(text, EXCELLENT_GREETINGS):
         return 5, "Excellent salutation"
-    elif any(x in text_lower for x in ["good morning", "good afternoon", "good evening"]):
+    elif find_phrase(text, GOOD_GREETINGS):
         return 4, "Good salutation"
-    elif any(x in text_lower for x in ["hi", "hello"]):
+    elif find_phrase(text, BASIC_GREETINGS):
         return 2, "Basic salutation"
     
     return 0, "No salutation"
@@ -47,12 +60,13 @@ def analyze_keywords(text):
         "Origin": ["i am from", "come from", "native", "born in"],
         "Ambition": ["goal", "dream", "ambition", "became a", "aspire"],
         "Unique Fact": ["fun fact", "special thing", "unique", "secret", "don't know about me"],
-        "Strengths": ["strength", "good at", "confident", "skill"]
+        "Strengths": ["strength", "good at", "confident", "skill"],
+        "Achievement": ["achievement", "won an award", "won a medal", "received an award", "earned a medal"]
     }        
     
     good_score = 0
     for category, keywords in good_to_haves.items():
-        if any(k in text_lower for k in keywords): # FIXED: was 'andy'
+        if any(k in text_lower for k in keywords):
             good_score += 2
             found_keywords.append(category)
             
@@ -62,39 +76,15 @@ def analyze_keywords(text):
     return score, f"Found keywords: {', '.join(found_keywords)}"
 
 def analyze_flow(text):
-    text_lower = text.lower()
-    
-    salutation_markers = ["hi", "hello", "good morning", "good afternoon"]
-    name_markers = ["my name", "myself", "i am"]
-    closing_markers = ["thank you", "thanks", "that's all"] # FIXED: was 'thankes'
-    
-    # Finding Positions
-    salutation_idx = -1
-    for m in salutation_markers:
-        idx = text_lower.find(m)
-        if idx != -1:
-            salutation_idx = idx
-            break
-        
-    name_idx = -1  
-    for m in name_markers:
-        idx = text_lower.find(m)
-        if idx != -1:
-            name_idx = idx
-            break          
-        
-    closing_idx = -1
-    for m in closing_markers:
-        idx = text_lower.find(m)
-        if idx != -1:
-            closing_idx = idx
-            break
-        
-    if salutation_idx != -1 and name_idx != -1 and closing_idx != -1:
-        if salutation_idx < name_idx < closing_idx:
-            return 5, "Perfect flow Followed"
-    
+    greeting = find_phrase(text, EXCELLENT_GREETINGS + GOOD_GREETINGS + BASIC_GREETINGS)
+    name = find_phrase(text, ("my name", "myself", "i am"))
+    closing = find_phrase(text, ("thank you", "thanks", "that's all"))
+
+    if greeting and name and closing and greeting.start() < name.start() < closing.start():
+        return 5, "Perfect flow Followed"
+
     return 0, "Flow order not optimal or missing sections"
+
 
 def analyze_speech_rate(text, duration_seconds):
     if not duration_seconds or duration_seconds <= 0:
@@ -102,6 +92,8 @@ def analyze_speech_rate(text, duration_seconds):
     
     word_count = count_words(text)
     wpm = (word_count / duration_seconds) * 60
+    if wpm == float('inf'):
+        return 2, "Too fast"
     wpm = round(wpm)
     
     if 111 <= wpm <= 140:
@@ -116,6 +108,10 @@ def analyze_speech_rate(text, duration_seconds):
         return 2, f"Too slow ({wpm} WPM)"
     
 def analyze_grammar(text): # FIXED: spelling of 'grammar'
+    global tool
+    with tool_lock:
+        if tool is None:
+            tool = language_tool_python.LanguageTool('en-US')
     matches = tool.check(text)
     error_count = len(matches)
     word_count = count_words(text) 
@@ -125,13 +121,13 @@ def analyze_grammar(text): # FIXED: spelling of 'grammar'
     errors_per_100 = (error_count * 100) / word_count
     grammar_metric = 1 - min(errors_per_100 / 10, 1)    
     
-    if grammar_metric > 0.9:
+    if grammar_metric >= 0.9:
         score = 10
-    elif 0.7 <= grammar_metric <= 0.89:
+    elif grammar_metric >= 0.7:
         score = 8
-    elif 0.5 <= grammar_metric <= 0.69:
+    elif grammar_metric >= 0.5:
         score = 6
-    elif 0.3 <= grammar_metric <= 0.49:
+    elif grammar_metric >= 0.3:
         score = 4
     else:
         score = 2    
@@ -145,13 +141,13 @@ def analyze_vocabulary(text):
     unique_words = set(words)
     ttr = len(unique_words) / len(words) 
     
-    if 0.9 <= ttr <= 1.0:
+    if ttr >= 0.9:
         score = 10
-    elif 0.7 <= ttr <= 0.89:
+    elif ttr >= 0.7:
         score = 8
-    elif 0.5 <= ttr <= 0.69:
+    elif ttr >= 0.5:
         score = 6
-    elif 0.3 <= ttr <= 0.49:
+    elif ttr >= 0.3:
         score = 4
     else:
         score = 2
@@ -164,16 +160,17 @@ def analyze_clarity(text):
     words = text.lower().split()
     if not words: return 0, "No text"
     
-    filler_count = sum(1 for w in words if w in fillers)
+    options = "|".join(re.escape(filler) for filler in fillers)
+    filler_count = len(re.findall(rf"\b(?:{options})\b", text, re.IGNORECASE))
     filler_rate = (filler_count / len(words)) * 100
     
-    if 0 <= filler_rate <= 3:
+    if filler_rate <= 3:
         score = 15
-    elif 4 <= filler_rate <= 6:
+    elif filler_rate <= 6:
         score = 12
-    elif 7 <= filler_rate <= 9:
+    elif filler_rate <= 9:
         score = 9
-    elif 10 <= filler_rate <= 12:
+    elif filler_rate <= 12:
         score = 6
     else:
         score = 3
