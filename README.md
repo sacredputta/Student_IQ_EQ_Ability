@@ -18,7 +18,8 @@ An AI-powered communication and self-introduction analyzer that evaluates studen
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Python 3.8 or higher
+- Python 3.12
+- Java 17 or higher for LanguageTool
 - pip (Python package manager)
 - Basic understanding of Flask and REST APIs
 
@@ -56,7 +57,9 @@ python -c "import flask; import language_tool_python; from vaderSentiment.vaderS
 Student_IQ_EQ_Ability/
 ├── app.py              # Flask application & API endpoints
 ├── logic.py            # Core analysis logic & scoring functions
-├── index.html          # Frontend UI for user input
+├── requirements.txt    # Python dependencies
+├── templates/
+│   └── index.html      # Frontend UI for user input
 └── README.md           # Documentation (this file)
 ```
 
@@ -81,7 +84,7 @@ Contains the core logic with these analysis functions:
 | `analyze_grammar()` | Identifies grammar and spelling errors |
 | `calculate_total_score()` | Combines all analyses into final score |
 
-#### `index.html` - Frontend UI
+#### `templates/index.html` - Frontend UI
 - Responsive web interface for transcript input
 - Duration input field
 - Real-time result display with visual feedback
@@ -119,7 +122,7 @@ The system evaluates transcripts across 6 dimensions:
 
 2. **Keyword Coverage** (up to 30 points)
    - **Must-haves** (20 points max): Name, Age, School, Family, Hobbies
-   - **Good-to-haves** (10 points max): Origin, Ambition, Unique facts, Strengths
+   - **Good-to-haves** (10 points max): Origin, Ambition, Unique facts, Strengths, Achievements
 
 3. **Speech Flow** (up to 5 points)
    - Checks proper sequencing: Greeting → Introduction → Closing
@@ -187,7 +190,7 @@ Analyzes a transcript and returns detailed scores.
 **Error Responses:**
 ```json
 { "error": "No transcript provided" }  // 400
-{ "error": "Invalid duration format" }  // 400
+{ "error": "Duration must be a positive, finite number" }  // 400
 { "error": "Internal server error" }    // 500
 ```
 
@@ -218,6 +221,7 @@ Analyzes a transcript and returns detailed scores.
 - Career ambitions/goals
 - Unique personal facts
 - Personal strengths
+- Achievements, such as awards or medals
 
 #### Flow (5 points)
 - Perfect order: Greeting → Name → Closing = 5 points
@@ -248,7 +252,7 @@ python app.py
 You should see:
 ```
  * Running on http://127.0.0.1:5000
- * Debug mode: on
+ * Debug mode: off
 ```
 
 ### Step 2: Open in Browser
@@ -286,7 +290,7 @@ pip install vaderSentiment
 ### Port 5000 already in use
 **Solution:** Change the port in `app.py`:
 ```python
-app.run(debug=True, port=5001)
+app.run(port=5001)
 ```
 
 ### LanguageTool taking time on first run
